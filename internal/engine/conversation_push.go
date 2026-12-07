@@ -128,6 +128,7 @@ func (e *Engine) pushConversationOnRunner(ctx context.Context, runnerID string, 
 	}
 	invocation := &domain.RunnerInvocation{RunID: run.ID, NodeID: conversationPushNode}
 	bindRunnerRepositories(invocation, run, gitUserName, gitUserEmail)
+	e.applyInvocationProxy(run, invocation)
 	invocation.GitHTTPUserID = requesterID
 	invocation.Repository = nil
 	wanted := map[string]bool{}

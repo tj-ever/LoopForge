@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"agentflow/internal/domain"
+	"agentflow/internal/gitwork"
 	"agentflow/internal/runtime"
 )
 
@@ -49,6 +50,11 @@ func (d *Daemon) acquireExecutionTaskSandbox(ctx context.Context, task domain.Ru
 }
 
 func taskRepositoryContext(ctx context.Context, task domain.RunnerTask, sandbox runtime.Sandbox, inv *domain.RunnerInvocation) context.Context {
+	// The invocation carries the run's project proxy frozen at dispatch; it
+	// is the only proxy source the daemon has.
+	if inv != nil && strings.TrimSpace(inv.ProxyURL) != "" {
+		ctx = gitwork.WithProxy(ctx, inv.ProxyURL, inv.ProxyNoProxy)
+	}
 	if preparesBorrowedCheckout(inv) {
 		credentials := invocationGitCredentials(inv)
 		credentials.GitSSHKeys = inv.GitSSHKeys

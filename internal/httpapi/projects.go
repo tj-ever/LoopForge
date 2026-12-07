@@ -152,6 +152,30 @@ func (h *projectsHandlers) projects(c *gin.Context) {
 				v.TAPDIterationID = ""
 			}
 		}
+		v.ProxyURL = strings.TrimSpace(v.ProxyURL)
+		v.ProxyNoProxy = strings.TrimSpace(v.ProxyNoProxy)
+		if err := domain.ValidateProxyURL(v.ProxyURL); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if err := domain.ValidateProxyNoProxy(v.ProxyNoProxy); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if existing, ok := h.repo.Project(v.ID); ok {
+			if v.ProxyClear {
+				v.ProxyURL = ""
+				v.ProxyNoProxy = ""
+			} else if v.ProxyURL == "" {
+				// An empty proxy URL keeps the stored proxy, like the TAPD
+				// fields. proxyNoProxy has no retain rule: empty clears it.
+				v.ProxyURL = existing.ProxyURL
+			} else {
+				// A masked password round-trip (or a host-only edit) keeps
+				// the stored credential.
+				v.ProxyURL = domain.MergeProxyURL(existing.ProxyURL, v.ProxyURL)
+			}
+		}
 		if existing, ok := h.repo.Project(v.ID); ok && v.RunEval.IsZero() {
 			v.RunEval = existing.RunEval
 		} else if !v.RunEval.IsZero() {

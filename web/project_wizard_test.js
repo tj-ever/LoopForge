@@ -108,7 +108,7 @@ function assertFooterLayout(step){
   if(step==="basic"){sameList(actions(left),["cancel"]);sameList(actions(nav()),["next"]);assert.match(nav(),/创建并继续/);return}
   sameList(actions(left),["skip"],step+": skip sits alone on the left");
   assert.match(left,/跳过此步/);
-  const expected=step==="repos"?["next"]:["back","next"];
+  const expected=step==="proxy"?["next"]:["back","next"];
   sameList(actions(nav()),expected,step+": back is next to the primary button");
   assert.match(nav(),step==="tapd"?/完成/:/下一步/);
 }
@@ -119,13 +119,13 @@ function assertFooterLayout(step){
   assert.equal(W().step,"basic");
   const basic=html();
   assert.match(basic,/role="dialog" aria-modal="true"/);
-  assert.match(basic,/第 1 步，共 4 步/);
+  assert.match(basic,/第 1 步，共 5 步/);
   assert.match(basic,/name="name"/);
   assert.match(basic,/name="workflowId"[^]*value="generic-backend-delivery" selected/);
   for(const bad of ['name="id"','name="key"',"自定义","标识与 Key","data-pa-ident"])assert.ok(!basic.includes(bad),"step 1 has no "+bad);
   assert.ok(!basic.includes('name="ownerId"'),"signed-in users own the project without a picker");
-  assert.equal((basic.match(/class="pw-step[ "]/g)||[]).length,5);
-  assert.ok(!/<span class="pw-step-mark">5</.test(basic),"the closing 完成 item is not numbered as a fifth step");
+  assert.equal((basic.match(/class="pw-step[ "]/g)||[]).length,6);
+  assert.ok(!/<span class="pw-step-mark">6</.test(basic),"the closing 完成 item is not numbered as a sixth step");
   assert.match(basic,/pw-step is-active" aria-current="step"><span class="pw-step-mark">1/);
   assert.match(basic,/所有配置之后都能在项目设置里修改/);
   assertFooterLayout("basic");
@@ -168,11 +168,27 @@ function assertFooterLayout(step){
   assert.equal(requests[0].body.ownerId,1);
   assert.equal(requests[0].body.workflowId,"generic-backend-delivery");
   assert.ok(!("businessDomainId" in requests[0].body));
-  assert.equal(W().step,"repos");assert.equal(W().projectId,"web-console");
+  assert.equal(W().step,"proxy");assert.equal(W().projectId,"web-console");
   assert.ok(projects.some(p=>p.id==="web-console"),"project list includes the new project");
-  assert.match(html(),/第 2 步，共 4 步/);
-  assert.match(html(),/项目「Web Console」已创建/);
+  assert.match(html(),/第 2 步，共 5 步/);
   assert.match(html(),/pw-step is-done"><span class="pw-step-mark"><svg/);
+  assertFooterLayout("proxy");
+
+  // Proxy: invalid addresses are rejected locally; a valid proxy PUTs and opens step 3.
+  requests.length=0;
+  W().draft.proxyUrl="proxy.example.com:8080";
+  await ctx.projectWizardNext();
+  assert.equal(W().step,"proxy");assert.equal(requests.length,0);
+  assert.match(html(),/代理地址格式不正确/);
+  W().draft.proxyUrl="http://proxy.example.com:8080";W().draft.proxyNoProxy=".example.com, 10.0.0.0/8";
+  await ctx.projectWizardNext();
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].method,"PUT");assert.equal(requests[0].url,"/api/projects");
+  assert.equal(requests[0].body.proxyUrl,"http://proxy.example.com:8080");
+  assert.equal(requests[0].body.proxyNoProxy,".example.com, 10.0.0.0/8");
+  assert.equal(W().step,"repos");assert.ok(W().done.proxy);
+  assert.match(html(),/第 3 步，共 5 步/);
+  assert.match(html(),/项目「Web Console」已创建/);
   assertFooterLayout("repos");
 
   // Repositories: invalid URL is rejected locally; the first saved repo becomes the default.
@@ -208,7 +224,7 @@ function assertFooterLayout(step){
   assert.equal(requests.length,0);
   assert.equal(W().step,"members");assert.ok(W().done.repos);
   assertFooterLayout("members");
-  assert.match(html(),/第 3 步，共 4 步/);
+  assert.match(html(),/第 4 步，共 5 步/);
 
   // Members: no change → no request; back to repos is allowed, never to step 1.
   await ctx.projectWizardNext();
@@ -220,7 +236,11 @@ function assertFooterLayout(step){
   await ctx.projectWizardBack();
   assert.equal(W().step,"repos");
   await ctx.projectWizardBack();
-  assert.equal(W().step,"repos","step 1 is not reachable after creation");
+  assert.equal(W().step,"proxy");
+  await ctx.projectWizardBack();
+  assert.equal(W().step,"proxy","step 1 is not reachable after creation");
+  await ctx.projectWizardNext();
+  assert.equal(W().step,"repos");
   await ctx.projectWizardNext();
   assert.equal(W().step,"members");
 
@@ -270,6 +290,7 @@ function assertFooterLayout(step){
   assert.match(done,/项目「Web Console」已创建/);
   assert.match(done,/data-pw-summary="project">[^]*Web Console · <code>web-console<\/code> · <code>WC<\/code>/);
   assert.match(done,/is-ok" data-pw-summary="repos">[^]*2 个，默认 web-console/);
+  assert.match(done,/is-ok" data-pw-summary="proxy">[^]*proxy\.example\.com:8080/);
   assert.match(done,/is-ok" data-pw-summary="members">[^]*3 位（含 Owner）/);
   assert.match(done,/is-ok" data-pw-summary="tapd">[^]*20375341/);
   assert.match(done,/开始第一条需求[^]*进入项目设置/);
@@ -312,8 +333,12 @@ function assertFooterLayout(step){
   await ctx.projectWizardSkip();
   assert.equal(confirms.length,1,"skip with typed TAPD asks first");
   assert.equal(requests.length,0,"skipping never writes");
+  assert.equal(W().step,"tapd");
+  assert.ok(W().skipped.proxy&&W().skipped.repos&&W().skipped.members);
+  await ctx.projectWizardSkip();
   assert.equal(W().step,"done");
   assert.ok(W().skipped.repos&&W().skipped.members&&W().skipped.tapd);
+  assert.match(html(),/is-warn" data-pw-summary="proxy">[^]*未配置，直连/);
   assert.match(html(),/is-warn" data-pw-summary="repos">[^]*未配置，可稍后在项目设置补充/);
   assert.match(html(),/is-warn" data-pw-summary="members">[^]*仅 Owner/);
   assert.match(html(),/is-warn" data-pw-summary="tapd">/);
@@ -334,7 +359,7 @@ function assertFooterLayout(step){
   assert.match(html(),/class="pw-close" data-pw-action="close" aria-label="关闭" disabled/);
   assert.equal(await ctx.closeProjectWizard({force:true}),false,"cannot close while saving");
   release();pending=null;await creating;
-  assert.equal(W().step,"repos");
+  assert.equal(W().step,"proxy");
   await ctx.closeProjectWizard();
   assert.equal(W(),null);
 
@@ -382,10 +407,13 @@ function assertFooterLayout(step){
   ctx.resetProjectAdminDetail();ctx.location.hash="#/projects";
   ctx.openProjectWizard();
   assert.doesNotMatch(html(),/TAPD/,"no TAPD step is listed");
-  assert.match(html(),/第 1 步，共 3 步/);
+  assert.match(html(),/第 1 步，共 4 步/);
   W().draft.name="No Tracker";requests.length=0;
   await ctx.projectWizardNext();
+  assert.equal(W().step,"proxy");
   await ctx.projectWizardSkip();
+  assert.equal(W().step,"repos");
+  await ctx.projectWizardNext();
   assert.equal(W().step,"members");
   await ctx.projectWizardNext();
   assert.equal(W().step,"done");

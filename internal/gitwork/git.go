@@ -124,6 +124,9 @@ func command(ctx context.Context, workspace string, sshEnv map[string]string, ar
 	if absolute, err := filepath.Abs(dir); err == nil {
 		cmd.Env = WithEnvValue(cmd.Env, "GIT_CEILING_DIRECTORIES", filepath.Dir(absolute))
 	}
+	// The project proxy (if any) rides in the context and overrides any
+	// container-level proxy variables for this command.
+	cmd.Env = withProxyEnv(cmd.Env, ctx)
 	return cmd
 }
 

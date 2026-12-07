@@ -3,6 +3,7 @@
 // and can be skipped. Progress lives only in memory.
 const PROJECT_WIZARD_STEPS=[
   {id:'basic',title:'基本信息',desc:'名称与默认 LOOP'},
+  {id:'proxy',title:'网络代理',desc:'可选，访问内网 GitLab 与 HTTP 类内网资源'},
   {id:'repos',title:'代码仓库',desc:'绑定 Git 仓库'},
   {id:'members',title:'项目成员',desc:'Owner 与协作成员'},
   {id:'tapd',title:'TAPD 集成',desc:'可选，导入 TAPD 需求'},
@@ -53,7 +54,7 @@ function projectWizardEnter(step){
   const w=projectWizard;if(!w)return;
   w.step=step;w.error='';w.focus='title';w.repo=blankProjectWizardRepo();
   const project=projectWizardProject();
-  if(project&&(step==='members'||step==='tapd')){w.draft=projectDraftFrom(project);w.base=clone(w.draft)}
+  if(project&&(step==='members'||step==='tapd'||step==='proxy')){w.draft=projectDraftFrom(project);w.base=clone(w.draft)}
   if(step==='done')w.done.done=true;
   renderProjectWizard();
 }
@@ -95,7 +96,7 @@ async function projectWizardCreate(){
   projectWizardMark('basic',true);
   renderAll();
   toast(`项目已创建 · 标识 ${w.projectId} · Key ${stored.key||value.key}`,'ok');
-  projectWizardEnter('repos');
+  projectWizardEnter('proxy');
   return true;
 }
 async function projectWizardAddRepo(){
@@ -150,10 +151,10 @@ async function projectWizardRemoveRepo(repoId){
 async function projectWizardSaveProject(){
   const w=projectWizard,saved=projectWizardProject();
   if(!saved)return projectWizardFail('项目不存在或无权访问');
-  const d=w.draft,fields=w.step==='members'?{ownerId:d.ownerId,members:d.members,membersVersion:d.membersVersion}:{tapdWorkspaceId:d.tapdWorkspaceId,tapdIterationId:d.tapdIterationId};
+  const d=w.draft,fields=w.step==='members'?{ownerId:d.ownerId,members:d.members,membersVersion:d.membersVersion}:w.step==='proxy'?{proxyUrl:d.proxyUrl,proxyNoProxy:d.proxyNoProxy,...(String(d.proxyUrl||'').trim()===''&&saved?.proxyUrl?{proxyClear:true}:{})}:{tapdWorkspaceId:d.tapdWorkspaceId,tapdIterationId:d.tapdIterationId};
   const value=buildProjectPayload(clone(saved),fields);
   const invalid=validateProjectPayload(value,{creating:false,projects:state.data.projects||[],workflows:state.data.workflows||[],saved});
-  if(invalid)return projectWizardFail(invalid.message);
+  if(invalid)return projectWizardFail(invalid.message,invalid.field==='proxyUrl'||invalid.field==='proxyNoProxy'?invalid.field:'');
   const stored=await projectWizardRequest(async()=>{
     const project=await persistProject(value);
     if(project&&projectWizard===w){w.draft=projectDraftFrom(project);w.base=clone(w.draft)}
@@ -182,7 +183,7 @@ async function projectWizardNext(){
     projectWizardMark('repos',projectWizardRepos().length>0);
     return projectWizardEnter('members');
   }
-  if(w.step!=='members'&&w.step!=='tapd')return;
+  if(w.step!=='members'&&w.step!=='tapd'&&w.step!=='proxy')return;
   const changed=projectWizardDirty();
   if(changed&&!(await projectWizardSaveProject()))return;
   if(projectWizard!==w)return;
@@ -191,18 +192,22 @@ async function projectWizardNext(){
     projectWizardMark('members',changed||(p.members||[]).some(m=>Number(m.userId)!==Number(p.ownerId)));
     return projectWizardEnter(projectWizardStepIndex('tapd')>=0?'tapd':'done');
   }
+  if(w.step==='proxy'){
+    projectWizardMark('proxy',!!p.proxyUrl);
+    return projectWizardEnter('repos');
+  }
   projectWizardMark('tapd',!!(p.tapdWorkspaceId||p.tapdIterationId));
   return projectWizardEnter('done');
 }
 async function projectWizardSkip(){
-  const w=projectWizard;if(!w||w.saving||!['repos','members','tapd'].includes(w.step))return;
+  const w=projectWizard;if(!w||w.saving||!['proxy','repos','members','tapd'].includes(w.step))return;
   if(!(await projectWizardConfirmDiscard('跳过会放弃本步骤未保存的修改。'))||projectWizard!==w)return;
   const step=w.step;
   projectWizardMark(step,step==='repos'&&projectWizardRepos().length>0);
   projectWizardEnter(projectWizardSteps()[projectWizardStepIndex(step)+1].id);
 }
 async function projectWizardBack(){
-  const w=projectWizard;if(!w||w.saving||!['members','tapd'].includes(w.step))return;
+  const w=projectWizard;if(!w||w.saving||!['repos','members','tapd'].includes(w.step))return;
   if(!(await projectWizardConfirmDiscard('返回上一步会放弃本步骤未保存的修改。'))||projectWizard!==w)return;
   projectWizardEnter(projectWizardSteps()[projectWizardStepIndex(w.step)-1].id);
 }
@@ -284,11 +289,22 @@ function projectWizardMembersHTML(w){
   return projectWizardHeadHTML(w,'项目成员','Owner 是项目的默认责任人；成员无需设置角色，可查看和推进项目内所有需求。')
     +`<div class="pw-pane">${pwCard('负责人与成员','保存后成员即可在工作台切换到该项目',projectWizardPeoplePill(d),body)}</div>`;
 }
+function projectWizardProxyHTML(w){
+  const d=w.draft,filled=!!String(d.proxyUrl||'').trim();
+  const body=pwField('代理地址',`<input class="pw-input pw-mono" id="pwProxyUrl" name="proxyUrl" value="${escapeHTML(d.proxyUrl||'')}" placeholder="http://proxy.example.com:8080" spellcheck="false" autocomplete="off">`,{for:'pwProxyUrl',hint:'留空表示直连。用于访问内网 GitLab 与 HTTP 类内网资源；含密码的地址会被加密保存。'})
+    +pwField('不走代理',`<input class="pw-input pw-mono" id="pwProxyNoProxy" name="proxyNoProxy" value="${escapeHTML(d.proxyNoProxy||'')}" placeholder="例如 .example.com, 10.0.0.0/8" spellcheck="false" autocomplete="off">`,{for:'pwProxyNoProxy',hint:'逗号分隔，这些地址直连，不走代理。'});
+  return projectWizardHeadHTML(w,'网络代理','可选。先配好代理，再绑定仓库，令牌校验才能走通。')
+    +`<div class="pw-pane">${pwCard('网络代理','项目访问内网资源的出口',pwPill(filled?'已填写':'未配置',filled?'ok':''),body)}</div>`;
+}
 function projectWizardTapdHTML(w){
   const d=w.draft,filled=!!String(d.tapdWorkspaceId||'').trim();
   const body=`<div class="pw-row2">${pwField('Workspace ID',`<input class="pw-input pw-mono" id="pwTapdWorkspace" name="tapdWorkspaceId" value="${escapeHTML(d.tapdWorkspaceId||'')}" placeholder="例如 20375341" spellcheck="false" autocomplete="off">`,{for:'pwTapdWorkspace'})}${pwField('Iteration ID',`<input class="pw-input pw-mono" id="pwTapdIteration" name="tapdIterationId" value="${escapeHTML(d.tapdIterationId||'')}" placeholder="留空导入全部" spellcheck="false" autocomplete="off">`,{for:'pwTapdIteration'})}</div>`;
   return projectWizardHeadHTML(w,'TAPD 集成','可选。配置后可在需求页从 TAPD 导入需求，澄清结论会回写到 TAPD 单。')
     +`<div class="pw-pane">${pwCard('TAPD 需求池','Workspace ID 是 TAPD 项目 URL 中 /tapd_fe/ 后的数字',pwPill(filled?'已填写':'未配置',filled?'ok':''),body)}</div>`;
+}
+// The summary shows the masked host, never credentials: the API already masks the password.
+function proxyDisplayHost(raw){
+  try{const u=new URL(String(raw||''));return u.host||String(raw||'')}catch{return String(raw||'')}
 }
 function projectWizardSummary(project,repos){
   const p=project||{},def=repos.find(r=>r.id===p.defaultRepositoryId),others=(p.members||[]).filter(m=>Number(m.userId)&&Number(m.userId)!==Number(p.ownerId)).length;
@@ -296,6 +312,7 @@ function projectWizardSummary(project,repos){
   return [
     {key:'project',ok:true,label:'项目',value:`${escapeHTML(p.name||'')} · <code>${escapeHTML(p.id||'')}</code> · <code>${escapeHTML(p.key||'')}</code>`},
     {key:'sop',ok:!!sop,label:'默认 LOOP',value:sop?escapeHTML(sop):'未配置'},
+    {key:'proxy',ok:!!p.proxyUrl&&!p.proxyUnavailable,label:'网络代理',value:p.proxyUnavailable?'已配置，但当前无法读取，请在项目设置里重新保存':p.proxyUrl?`已配置 · <code>${escapeHTML(proxyDisplayHost(p.proxyUrl))}</code>`:'未配置，直连'},
     {key:'repos',ok:repos.length>0,label:'代码仓库',value:repos.length?`${repos.length} 个，默认 ${escapeHTML(def?.name||def?.gongfengProjectId||'未设置')}`:'未配置，可稍后在项目设置补充'},
     {key:'members',ok:others>0,label:'项目成员',value:others?`${others+1} 位（含 Owner）`:'仅 Owner，可稍后邀请成员'},
     {key:'tapd',ok:!!p.tapdWorkspaceId,label:'TAPD',value:p.tapdWorkspaceId?`Workspace <code>${escapeHTML(p.tapdWorkspaceId)}</code>${p.tapdIterationId?` · Iteration <code>${escapeHTML(p.tapdIterationId)}</code>`:''}`:'未配置，可稍后在项目设置补充'},
@@ -306,18 +323,19 @@ function projectWizardDoneHTML(){
   const list=items.map(i=>`<li class="${i.ok?'is-ok':'is-warn'}" data-pw-summary="${i.key}">${pwIcon(i.ok?'check':'warn',13,i.ok?2.6:2.2)}<span><b>${i.label}</b> · ${i.value}</span></li>`).join('');
   return `<div class="pw-success-mark">${pwIcon('check',24,2.4)}</div><h3 class="pw-title" id="projectWizardTitle" tabindex="-1">项目「${escapeHTML(project.name||'')}」已创建</h3><p class="pw-lede">默认 LOOP 已就绪，现在就可以开始第一条需求。跳过的配置随时可以在项目设置里补充。</p>
     <section class="pw-summary"><div class="pw-summary-title">已生效配置</div><ul class="pw-status-list">${list}</ul></section>
-    <div class="pw-actions"><button type="button" class="pw-action is-primary" data-pw-action="start"><span class="pw-action-icon">${pwIcon('play',16)}</span><span><strong>开始第一条需求</strong><small>切换到该项目，去需求列表新建或导入需求</small></span>${pwIcon('next',14,2.2)}</button><button type="button" class="pw-action" data-pw-action="settings"><span class="pw-action-icon">${pwIcon('gear',16,1.9)}</span><span><strong>进入项目设置</strong><small>修改基本信息，补充仓库、成员和 TAPD</small></span>${pwIcon('next',14,2.2)}</button></div>`;
+    <div class="pw-actions"><button type="button" class="pw-action is-primary" data-pw-action="start"><span class="pw-action-icon">${pwIcon('play',16)}</span><span><strong>开始第一条需求</strong><small>切换到该项目，去需求列表新建或导入需求</small></span>${pwIcon('next',14,2.2)}</button><button type="button" class="pw-action" data-pw-action="settings"><span class="pw-action-icon">${pwIcon('gear',16,1.9)}</span><span><strong>进入项目设置</strong><small>修改基本信息，补充仓库、成员、网络代理和 TAPD</small></span>${pwIcon('next',14,2.2)}</button></div>`;
 }
 function projectWizardFooterHTML(w){
   const dis=w.saving?' disabled':'';
   if(w.step==='done')return `<footer class="pw-footer"><div class="pw-footer-spacer"></div><button type="button" class="pw-btn pw-btn-outline" data-pw-action="close">关闭</button></footer>`;
   const left=w.step==='basic'?`<button type="button" class="pw-btn pw-btn-link" data-pw-action="cancel"${dis}>取消</button>`:`<button type="button" class="pw-btn pw-btn-link" data-pw-action="skip"${dis}>跳过此步</button>`;
-  const back=w.step==='members'||w.step==='tapd'?`<button type="button" class="pw-btn pw-btn-outline" data-pw-action="back"${dis}>${pwIcon('back',14,2.2)}上一步</button>`:'';
+  const back=w.step==='members'||w.step==='tapd'||w.step==='repos'?`<button type="button" class="pw-btn pw-btn-outline" data-pw-action="back"${dis}>${pwIcon('back',14,2.2)}上一步</button>`:'';
   const label=w.saving?'正在保存…':w.step==='basic'?'创建并继续':w.step==='tapd'?'完成':'下一步';
   return `<footer class="pw-footer">${left}<div class="pw-footer-spacer"></div><div class="pw-footer-nav">${back}<button type="button" class="pw-btn pw-btn-primary" data-pw-action="next"${dis}>${label}${w.saving?'':pwIcon('next',14,2.2)}</button></div></footer>`;
 }
 function projectWizardBodyHTML(w){
   if(w.step==='basic')return projectWizardBasicHTML(w);
+  if(w.step==='proxy')return projectWizardProxyHTML(w);
   if(w.step==='repos')return projectWizardReposHTML(w);
   if(w.step==='members')return projectWizardMembersHTML(w);
   if(w.step==='tapd')return projectWizardTapdHTML(w);
@@ -382,7 +400,7 @@ function syncProjectWizardField(t){
     const pill=$('#projectWizard')?.querySelector('[data-pw-people-pill]');if(pill)pill.outerHTML=projectWizardPeoplePill(d);
     return true;
   }
-  if(!['name','description','workflowId','tapdWorkspaceId','tapdIterationId'].includes(name))return false;
+  if(!['name','description','workflowId','tapdWorkspaceId','tapdIterationId','proxyUrl','proxyNoProxy'].includes(name))return false;
   d[name]=t.value;
   if(name==='name'){const pill=$('#projectWizard')?.querySelector('[data-pw-name-pill]');if(pill)pill.outerHTML=projectWizardNamePill(t.value)}
   return true;
@@ -417,7 +435,7 @@ function bindProjectWizardHost(host){
     if(e.key!=='Enter'||e.isComposing||!projectWizard)return;
     const name=e.target?.name;
     if(name==='repoUrl'||name==='repoBranch'||name==='repoIntegrate'){e.preventDefault();projectWizardAddRepo()}
-    else if(name==='name'||name==='tapdWorkspaceId'||name==='tapdIterationId'){e.preventDefault();projectWizardNext()}
+    else if(name==='name'||name==='tapdWorkspaceId'||name==='tapdIterationId'||name==='proxyUrl'||name==='proxyNoProxy'){e.preventDefault();projectWizardNext()}
   });
 }
 // Back/forward or a typed hash moves away from where the wizard was opened; the overlay must not

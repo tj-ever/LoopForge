@@ -3,6 +3,7 @@ package repo
 import (
 	"crypto/sha256"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"time"
@@ -67,6 +68,7 @@ func (r *ProjectsRepo) Projects() []domain.Project {
 			project.Members = []domain.ProjectMember{}
 		}
 		project.MembersVersion = projectMembersVersion(project.OwnerID, project.Members)
+		r.openProjectProxyInto(&project, row.ProxyCiphertext)
 		out = append(out, project)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -102,7 +104,53 @@ func (r *ProjectsRepo) projectWithMembersInTx(tx *gorm.DB, id string) (domain.Pr
 	}
 	project.Members = members
 	project.MembersVersion = projectMembersVersion(project.OwnerID, project.Members)
+	r.openProjectProxyInto(&project, row.ProxyCiphertext)
 	return project, nil
+}
+
+// sealProjectProxy seals a proxy URL with the project credential key. The
+// associated data binds the ciphertext to the project, so a sealed value
+// cannot be moved to another project.
+func sealProjectProxy(projectID, proxyURL string) ([]byte, error) {
+	box, err := projectCredentialCipher()
+	if err != nil {
+		return nil, err
+	}
+	return box.Seal(nil, nil, []byte(proxyURL), projectProxyAssociatedData(projectID)), nil
+}
+
+// openProjectProxy decrypts a proxy URL sealed by sealProjectProxy.
+func openProjectProxy(projectID string, ciphertext []byte) (string, error) {
+	box, err := projectCredentialCipher()
+	if err != nil {
+		return "", err
+	}
+	data, err := box.Open(nil, nil, ciphertext, projectProxyAssociatedData(projectID))
+	if err != nil {
+		return "", err
+	}
+	defer clear(data)
+	return string(data), nil
+}
+
+func projectProxyAssociatedData(projectID string) []byte {
+	return []byte("loopforge/project-proxy/v1\x00" + projectID)
+}
+
+// openProjectProxyInto fills project.ProxyURL from the stored ciphertext. A
+// decryption failure never fails the project read: the URL stays empty and
+// ProxyUnavailable tells the UI the proxy is configured but unreadable.
+func (r *ProjectsRepo) openProjectProxyInto(project *domain.Project, ciphertext []byte) {
+	if len(ciphertext) == 0 {
+		return
+	}
+	proxyURL, err := openProjectProxy(project.ID, ciphertext)
+	if err != nil {
+		log.Printf("project %s: stored proxy cannot be decrypted: %v", project.ID, err)
+		project.ProxyUnavailable = true
+		return
+	}
+	project.ProxyURL = proxyURL
 }
 
 // ProjectMemberships returns only project identity, ownership and membership
@@ -222,6 +270,11 @@ func (r *ProjectsRepo) writeProject(v domain.Project) error {
 		payload := v
 		payload.Members, payload.MembersVersion = nil, ""
 		payload.GitToken, payload.CodeBuddyAPIKey = "", ""
+		// The proxy URL never lands in payload: it may carry credentials and
+		// lives sealed in proxy_ciphertext instead.
+		payload.ProxyURL = ""
+		payload.ProxyClear = false
+		payload.ProxyUnavailable = false
 		var owner any
 		if v.OwnerID > 0 {
 			owner = v.OwnerID
@@ -229,10 +282,26 @@ func (r *ProjectsRepo) writeProject(v domain.Project) error {
 		// Only SetProjectBusinessDomain owns the assignment, even for stale project payloads.
 		v.BusinessDomainID = current.BusinessDomainID
 		payload.BusinessDomainID = current.BusinessDomainID
-		if err := upsert(tx, "projects", map[string]any{
+		row := map[string]any{
 			"id": v.ID, "business_domain_id": v.BusinessDomainID, "project_key": v.Key, "name": v.Name, "owner_user_id": owner,
 			"payload": mustJSON(payload), "created_at": timePtr(v.CreatedAt), "updated_at": timePtr(v.UpdatedAt),
-		}); err != nil {
+		}
+		// The proxy column is only written when the caller sets or clears it.
+		// A save that carries no proxy (other PutProject callers, stale
+		// payloads) keeps the stored ciphertext instead of wiping it.
+		switch {
+		case v.ProxyClear:
+			row["proxy_ciphertext"] = nil
+		case strings.TrimSpace(v.ProxyURL) != "":
+			sealed, err := sealProjectProxy(v.ID, strings.TrimSpace(v.ProxyURL))
+			if err != nil {
+				return err
+			}
+			row["proxy_ciphertext"] = sealed
+		case len(current.ProxyCiphertext) > 0:
+			row["proxy_ciphertext"] = current.ProxyCiphertext
+		}
+		if err := upsert(tx, "projects", row); err != nil {
 			return err
 		}
 		if err := tx.Where("project_id = ?", v.ID).Delete(&projectMemberRow{}).Error; err != nil {

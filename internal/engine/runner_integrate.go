@@ -23,6 +23,7 @@ func (e *Engine) integrateOnRunner(ctx context.Context, runner domain.Runner, ru
 	invocation := &domain.RunnerInvocation{RunID: run.ID, NodeID: integrationTaskNode}
 	identity := gitIdentityFrom(ctx)
 	bindRunnerRepositories(invocation, run, identity.name, identity.email)
+	e.applyInvocationProxy(run, invocation)
 	invocation.Repository = nil
 	var target *domain.RunnerRepository
 	for i := range invocation.Repositories {

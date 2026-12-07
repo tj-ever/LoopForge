@@ -574,6 +574,12 @@ func (e *Engine) executeNode(ctx context.Context, runID string, wf domain.Workfl
 	checkoutCtx := runtime.WithRepositoryCacheIn(ctx, sb.Unwrap())
 	if current.UsesConversationWorkspace() {
 		checkoutCtx = runtime.WithSandboxGit(ctx, sb.Unwrap(), gitCredentials)
+	} else {
+		// The local path runs git on this host: the first clone of an
+		// intranet repository needs the project proxy on the checkout
+		// context. Git inside a conversation-workspace sandbox gets the
+		// proxy from the frozen snapshot environment instead.
+		checkoutCtx = e.withRunProjectProxy(checkoutCtx, current)
 	}
 	repositoryFallback := ""
 	if err := sb.prepareRepositoriesOnce(func() error {

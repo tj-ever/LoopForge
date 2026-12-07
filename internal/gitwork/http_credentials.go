@@ -123,5 +123,8 @@ func redactContextGitSecrets(ctx context.Context, text string) string {
 	for _, credential := range credentials {
 		text = Redact(text, credential.Token)
 	}
+	for _, secret := range proxySecretsFrom(ctx) {
+		text = Redact(text, secret)
+	}
 	return text
 }

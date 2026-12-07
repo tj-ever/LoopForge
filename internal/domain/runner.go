@@ -661,6 +661,9 @@ func PublicRunnerTask(task RunnerTask) RunnerTask {
 	copyInvocation.GitSSHKeys = nil
 	copyInvocation.GitHTTPUserID = 0
 	copyInvocation.GitHTTPCredentials = nil
+	// The proxy URL may carry credentials; management responses only see the
+	// masked form, like PublicProject.
+	copyInvocation.ProxyURL = MaskProxyURL(copyInvocation.ProxyURL)
 	if copyInvocation.Repository != nil {
 		copyRepository := publicRunnerRepository(*copyInvocation.Repository)
 		copyInvocation.Repository = &copyRepository
@@ -753,6 +756,11 @@ type RunnerInvocation struct {
 	// authenticated claim/control dispatch and never persisted in the task.
 	GitHTTPUserID      int64                                 `json:"gitHttpUserId,omitempty"`
 	GitHTTPCredentials map[string]GitHTTPExecutionCredential `json:"gitHttpCredentials,omitempty"`
+	// ProxyURL and ProxyNoProxy are the run's project proxy, frozen at
+	// dispatch: the daemon cannot read the database. Cleared from the stored
+	// payload once the task completes, like the other task-scoped secrets.
+	ProxyURL     string `json:"proxyUrl,omitempty"`
+	ProxyNoProxy string `json:"proxyNoProxy,omitempty"`
 	// The first LOOP Agent may recover a failed automatic checkout. The runner
 	// validates the frozen repository and branch before reporting success.
 	RepositoryPreparationFallback bool `json:"repositoryPreparationFallback,omitempty"`

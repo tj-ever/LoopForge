@@ -26,6 +26,11 @@ import (
 // gitHTTPVerifyClient reaches user-configured hosts; tests replace it.
 var gitHTTPVerifyClient = gitegress.Client
 
+// gitHTTPVerifyProxyClient is the proxied variant of gitHTTPVerifyClient:
+// gitegress.Client sets Proxy: nil, so the project proxy has to be applied
+// explicitly. Tests replace it like gitHTTPVerifyClient.
+var gitHTTPVerifyProxyClient = gitegress.ClientWithProxy
+
 type gitHTTPCredentialInput struct {
 	ID       string `json:"id"`
 	Host     string `json:"host"`
@@ -147,22 +152,42 @@ func (h *usersHandlers) verifyGitHTTPCredential(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gitTokenVerifyResult{Error: "此主机的访问令牌已不存在"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
-	defer cancel()
-	if strings.HasPrefix(cred.Host, "http://") {
-		var input struct {
-			RepoURL string `json:"repoUrl"`
-		}
-		if !decodeLimit(c, &input, 8<<10) {
-			return
-		}
-		c.JSON(http.StatusOK, h.verifyPlainGitRepository(ctx, cred, input.RepoURL))
+	var input struct {
+		RepoURL   string `json:"repoUrl"`
+		ProjectID string `json:"projectId"`
+	}
+	if !decodeOptional(c, &input) {
 		return
 	}
-	c.JSON(http.StatusOK, verifyGitHTTPToken(ctx, cred, gitHTTPVerifyClient(h.repo.PlatformGitHTTPSAddresses)))
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
+	defer cancel()
+	// An optional projectId routes this check through the project's proxy so
+	// an internal Git host is reachable. The caller must belong to the
+	// project; an unknown project simply means no proxy.
+	proxyURL, proxyNoProxy := "", ""
+	if projectID := strings.TrimSpace(input.ProjectID); projectID != "" {
+		if project, ok := h.repo.Project(projectID); ok {
+			if !h.isPlatformAdmin(c.Request) && !project.HasWritableMember(id) {
+				c.JSON(http.StatusForbidden, gitTokenVerifyResult{Error: "无权使用该项目的代理配置"})
+				return
+			}
+			proxyURL, proxyNoProxy = strings.TrimSpace(project.ProxyURL), strings.TrimSpace(project.ProxyNoProxy)
+		}
+	}
+	if strings.HasPrefix(cred.Host, "http://") {
+		c.JSON(http.StatusOK, h.verifyPlainGitRepository(ctx, cred, input.RepoURL, proxyURL, proxyNoProxy))
+		return
+	}
+	var client *http.Client
+	if proxyURL != "" {
+		client = gitHTTPVerifyProxyClient(h.repo.PlatformGitHTTPSAddresses, proxyURL, proxyNoProxy)
+	} else {
+		client = gitHTTPVerifyClient(h.repo.PlatformGitHTTPSAddresses)
+	}
+	c.JSON(http.StatusOK, verifyGitHTTPToken(ctx, cred, client))
 }
 
-func (h *usersHandlers) verifyPlainGitRepository(ctx context.Context, cred domain.GitHTTPCredentialSecret, raw string) gitTokenVerifyResult {
+func (h *usersHandlers) verifyPlainGitRepository(ctx context.Context, cred domain.GitHTTPCredentialSecret, raw string, proxyURL, proxyNoProxy string) gitTokenVerifyResult {
 	remote, _, err := gitwork.GitHTTPRepositoryURL(raw)
 	if err != nil {
 		return gitTokenVerifyResult{Error: err.Error()}
@@ -186,6 +211,7 @@ func (h *usersHandlers) verifyPlainGitRepository(ctx context.Context, cred domai
 	ctx = gitwork.WithHTTPCredentials(ctx, map[string]gitwork.HTTPCredential{
 		cred.Host: {Username: cred.GitUsername(), Token: cred.Token},
 	})
+	ctx = gitwork.WithProxy(ctx, proxyURL, proxyNoProxy)
 	if _, err := gitwork.Run(ctx, workspace, "ls-remote", "--", remote); err != nil {
 		return gitTokenVerifyResult{Error: "无法读取仓库，请检查仓库地址、HTTP 主机授权与令牌的读取权限"}
 	}

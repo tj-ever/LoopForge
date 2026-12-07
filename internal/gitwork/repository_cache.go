@@ -193,6 +193,7 @@ func localGitCommand(ctx context.Context, dirOption, dir string, args ...string)
 	cmd.Env = WithEnvValue(Env(""), "GIT_CONFIG_NOSYSTEM", "1")
 	cmd.Env = WithEnvValue(cmd.Env, "GIT_CONFIG_GLOBAL", os.DevNull)
 	cmd.Env = WithEnvValue(cmd.Env, "GIT_CONFIG_PARAMETERS", "")
+	cmd.Env = withProxyEnv(cmd.Env, ctx)
 	return cmd
 }
 

@@ -236,6 +236,10 @@ assert.match(edit,/<option value="r1" selected>agent-flow/);
 assert.match(edit,/select name="workflowId"/);
 assert.match(edit,/name="tapdClear"/);
 assert.match(edit,/name="tapdWorkspaceId"/,"projects already using TAPD keep its settings");
+assert.match(edit,/name="proxyUrl"/);
+assert.match(edit,/name="proxyNoProxy"/);
+assert.match(edit,/网络代理/);
+assert.doesNotMatch(edit,/name="proxyClear"/,"no clear switch without a saved proxy");
 {
   const plain={...projects[0],tapdWorkspaceId:"",tapdIterationId:""};
   const html=ctx.projectAdminFormHTML(ctx.projectDraftFrom(plain),{creating:false,custom:false,repos:[],saved:plain});
@@ -244,6 +248,27 @@ assert.match(edit,/name="tapdWorkspaceId"/,"projects already using TAPD keep its
   ctx.state.data.mcpServers=[{id:"tapd",marketId:"70"}];
   assert.match(ctx.projectAdminFormHTML(ctx.projectDraftFrom(plain),{creating:false,custom:false,repos:[],saved:plain}),/name="tapdWorkspaceId"/,"a TAPD MCP enables the settings");
   ctx.state.data.mcpServers=[];
+}
+// Project proxy: masked echo, clear switch, builder keeps the masked value, validator rejects bad addresses.
+{
+  const proxied={...projects[0],proxyUrl:"http://user:***@proxy.example.com:8080",proxyNoProxy:".example.com"};
+  const html=ctx.projectAdminFormHTML(ctx.projectDraftFrom(proxied),{creating:false,custom:false,repos:[],saved:proxied});
+  assert.match(html,/name="proxyUrl" value="http:\/\/user:\*\*\*@proxy\.example\.com:8080"/,"masked proxy echoes back");
+  assert.match(html,/name="proxyNoProxy" value="\.example\.com"/);
+  assert.match(html,/name="proxyClear"/,"a saved proxy offers the clear switch");
+  const built=ctx.buildProjectPayload(ctx.projectDraftFrom(proxied),{});
+  assert.equal(built.proxyUrl,"http://user:***@proxy.example.com:8080");
+  assert.equal(built.proxyNoProxy,".example.com");
+  assert.ok(!("proxyClear" in built),"clear is only sent when checked");
+  assert.ok(!("proxyUnavailable" in built),"read-only proxy state is never sent");
+  assert.equal(ctx.buildProjectPayload(ctx.projectDraftFrom(proxied),{proxyClear:true}).proxyClear,true);
+  assert.equal(ctx.validateProjectPayload(built,{creating:false,projects,workflows:ctx.state.data.workflows,saved:proxied}),null);
+  const badUrl=ctx.validateProjectPayload({...built,proxyUrl:"proxy.example.com:8080"},{creating:false,projects,workflows:ctx.state.data.workflows,saved:proxied});
+  assert.equal(badUrl.field,"proxyUrl");assert.match(badUrl.message,/代理地址格式不正确/);
+  const badNoProxy=ctx.validateProjectPayload({...built,proxyNoProxy:"bad host!"},{creating:false,projects,workflows:ctx.state.data.workflows,saved:proxied});
+  assert.equal(badNoProxy.field,"proxyNoProxy");
+  const unavailable={...proxied,proxyUnavailable:true};
+  assert.match(ctx.projectAdminFormHTML(ctx.projectDraftFrom(unavailable),{creating:false,custom:false,repos:[],saved:unavailable}),/代理不可用/);
 }
 assert.match(edit,/data-member-row="3"/);
 assert.match(edit,/data-pa-panel="repos"[^>]* hidden/);
@@ -273,6 +298,9 @@ assert.equal(ctx.projectDraftDirty({...draft,name:"AgentFlow 2"},base),true);
 assert.equal(ctx.projectDraftDirty({...draft,members:[...draft.members,{userId:0}]},base),true);
 assert.equal(ctx.projectDraftDirty({...draft,ownerId:"1"},base),false);
 assert.equal(ctx.projectDraftDirty({...draft,tapdClear:true},base),true);
+assert.equal(ctx.projectDraftDirty({...draft,proxyUrl:"http://proxy.example.com:8080"},base),true);
+assert.equal(ctx.projectDraftDirty({...draft,proxyClear:true},base),true);
+same([ctx.blankProjectDraft().proxyUrl,ctx.blankProjectDraft().proxyNoProxy,ctx.blankProjectDraft().proxyClear],["","",false]);
 
 (async()=>{
   // New project: occupied identifiers never reach POST /api/projects.

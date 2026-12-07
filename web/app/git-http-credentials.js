@@ -212,7 +212,10 @@ function openGitHTTPCredentials(options = {}) {
 
   async function verify(cred, repoUrl) {
     if (busy) return;
-    const body = repoUrl ? JSON.stringify({repoUrl}) : undefined;
+    const projectId = options.projectId || state.projectFilter || '';
+    const payload = repoUrl ? {repoUrl} : {};
+    if (projectId) payload.projectId = projectId;
+    const body = Object.keys(payload).length ? JSON.stringify(payload) : undefined;
     setBusy(true);
     setStatus('正在校验…');
     try {

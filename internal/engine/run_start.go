@@ -223,6 +223,14 @@ func (e *Engine) startWorkflowDefinitionSeeded(ctx context.Context, wf domain.Wo
 	if err != nil {
 		return domain.Run{}, err
 	}
+	// The project proxy is the sandbox default environment for local
+	// (Compose) execution: merged into the frozen snapshot so every sandbox
+	// command of this run inherits it. Profile keys already set win; the
+	// proxy only fills missing keys. A later proxy change only affects runs
+	// created after it; this snapshot never changes.
+	if proxyURL, noProxy := e.invocationProxyForProject(domain.RunProjectID(domain.Run{ExecutionContext: executionContext}, wf.ProjectID)); proxyURL != "" {
+		sandbox.Profile.Environment = mergeProxyIntoEnvironment(sandbox.Profile.Environment, proxyURL, noProxy)
+	}
 	if err := e.requireRunnerSandboxVersion(executionContext.ExecutionRunnerID, profile); err != nil {
 		return domain.Run{}, err
 	}

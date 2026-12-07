@@ -26,8 +26,16 @@ test('project wizard creates a project, binds a repository, skips optional steps
   assert.match(host().querySelector('[data-pw-name-pill]').textContent, /已填写/);
   host().querySelector('[data-pw-action="next"]').click();
   await settle(8);
-  assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'repos');
+  assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'proxy');
   assert.equal(app.router.calls.find(c => c.method === 'POST' && c.path === '/api/projects').body.name, 'Web Console');
+  assert.match(host().textContent, /网络代理/);
+
+  input('proxyUrl', 'http://proxy.example.com:8080');
+  input('proxyNoProxy', '.example.com');
+  await app.evaluate(`projectWizardNext()`);
+  await settle(6);
+  assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'repos');
+  assert.equal(app.router.calls.find(c => c.method === 'PUT' && c.path === '/api/projects').body.proxyUrl, 'http://proxy.example.com:8080');
 
   input('repoUrl', 'https://github.com/example/web-console');
   input('repoBranch', 'main');
@@ -53,6 +61,7 @@ test('project wizard creates a project, binds a repository, skips optional steps
   assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'done');
   assert.match(host().textContent, /项目「Web Console」已创建/);
   assert.match(host().querySelector('[data-pw-summary="tapd"]').textContent, /20375341/);
+  assert.match(host().querySelector('[data-pw-summary="proxy"]').textContent, /proxy\.example\.com:8080/);
   assert.equal(app.evaluate(`projectWizardDirty()`), false);
 });
 
@@ -90,8 +99,10 @@ test('without a TAPD integration the wizard goes from members straight to done',
   name.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   host().querySelector('[data-pw-action="next"]').click();
   await settle(8);
-  assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'repos');
+  assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'proxy');
   assert.doesNotMatch(host().textContent, /TAPD/);
+  await app.evaluate(`projectWizardNext()`);
+  assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'repos');
   await app.evaluate(`projectWizardNext()`);
   assert.equal(host().querySelector('.pw-dialog').dataset.pwStep, 'members');
   await app.evaluate(`projectWizardSkip()`);

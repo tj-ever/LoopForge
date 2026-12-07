@@ -798,6 +798,11 @@ func scrubRunnerTaskCredentials(task *domain.RunnerTask) {
 	for i := range task.Invocation.Repositories {
 		task.Invocation.Repositories[i].GitToken = ""
 	}
+	// The project proxy may carry credentials, so it follows the same
+	// lifecycle as the other task-scoped secrets: frozen at dispatch, cleared
+	// from the stored payload once the task completes.
+	task.Invocation.ProxyURL = ""
+	task.Invocation.ProxyNoProxy = ""
 }
 
 // CancelRunnerTask asks for cancellation. Queued tasks are canceled outright;
