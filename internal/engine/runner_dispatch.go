@@ -179,12 +179,6 @@ func (e *Engine) runnerSandboxSpec(run domain.Run) (*domain.RunnerSandboxSpec, e
 		return nil, err
 	}
 	spec := resolvedSandboxSnapshot(profile, resources)
-	// The project proxy is the sandbox default environment: merged into a
-	// copy of the profile so the asset library's profile is never modified.
-	// Profile keys already set win; the proxy only fills missing keys.
-	if proxyURL, noProxy := e.invocationProxy(run); proxyURL != "" {
-		spec.Profile.Environment = mergeProxyIntoEnvironment(spec.Profile.Environment, proxyURL, noProxy)
-	}
 	var codexLoginRelay bool
 	if profile.Driver == domain.SandboxDriverDocker && runnerID != "" {
 		runner, ok := e.repo.Runner(runnerID)
@@ -243,7 +237,6 @@ func (e *Engine) dispatchRunnerTask(ctx context.Context, runnerID string, run do
 		DisableBrowser:                run.ExecutionContext.IsEvolutionReplay(),
 		RepositoryPreparationFallback: firstRepositoryAgent(run.WorkflowSnapshot, node),
 	}
-	e.applyInvocationProxy(run, invocation)
 	if strings.TrimSpace(options.GateResultPath) != "" {
 		invocation.Artifacts = append(invocation.Artifacts, gateResultContract(options.GateResultPath))
 	}
@@ -469,7 +462,6 @@ func (e *Engine) dispatchRunnerScript(ctx context.Context, runnerID string, run 
 	invocation := &domain.RunnerInvocation{
 		RunID: run.ID, NodeID: nodeID, Artifacts: artifacts, ArtifactDirectory: artifactDirectory, Assets: assets, MCPCallServers: assets.MCPServers, HumanContext: run.HumanContext}
 	bindRunnerRepositories(invocation, run, gitUserName, gitUserEmail)
-	e.applyInvocationProxy(run, invocation)
 	reported := sb.reportedOutputs(nodeID)
 	e.setRunnerArtifactInputs(run, nodeID, invocation, reported)
 	if reported != nil {
@@ -765,7 +757,6 @@ func (e *Engine) gateCommandInvocation(run domain.Run, nodeID string) *domain.Ru
 		RunID: run.ID, NodeID: nodeID, Assets: assets, MCPCallServers: assets.MCPServers}
 	identity := resolveGitIdentity(e.repo, run.ExecutionContext.ResponsibleUserID)
 	bindRunnerRepositories(invocation, run, identity.name, identity.email)
-	e.applyInvocationProxy(run, invocation)
 	return invocation
 }
 

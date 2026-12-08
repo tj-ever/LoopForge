@@ -31,26 +31,15 @@ type Project struct {
 	SOPDetection   *SOPDetectionConfig `json:"sopDetection,omitempty"`
 	// Deprecated project-level credential fields are kept only so old payloads
 	// can be decoded and scrubbed by the schema migration.
-	GitToken                     string `json:"-"`
-	GitHubCredentialConfigured   bool   `json:"-"`
-	CodeBuddyAPIKey              string `json:"-"`
-	CodeBuddyAPIKeyConfigured    bool   `json:"-"`
-	CodeBuddyInternetEnvironment string `json:"-"`
-	TAPDWorkspaceID              string `json:"tapdWorkspaceId,omitempty"`
-	TAPDIterationID              string `json:"tapdIterationId,omitempty"`
-	// ProxyURL is the project's network proxy (scheme + host + port, optional
-	// userinfo). It is sealed into projects.proxy_ciphertext, never payload.
-	ProxyURL string `json:"proxyUrl,omitempty"`
-	// ProxyNoProxy lists addresses that bypass the proxy, comma-separated.
-	ProxyNoProxy string `json:"proxyNoProxy,omitempty"`
-	// ProxyClear is transient (never stored): on update it clears the stored
-	// proxy. It mirrors the TAPD clear flag.
-	ProxyClear bool `json:"proxyClear,omitempty"`
-	// ProxyUnavailable is read-only: the proxy is configured but could not be
-	// decrypted with the current platform key.
-	ProxyUnavailable bool      `json:"proxyUnavailable,omitempty"`
-	CreatedAt        time.Time `json:"createdAt"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	GitToken                     string    `json:"-"`
+	GitHubCredentialConfigured   bool      `json:"-"`
+	CodeBuddyAPIKey              string    `json:"-"`
+	CodeBuddyAPIKeyConfigured    bool      `json:"-"`
+	CodeBuddyInternetEnvironment string    `json:"-"`
+	TAPDWorkspaceID              string    `json:"tapdWorkspaceId,omitempty"`
+	TAPDIterationID              string    `json:"tapdIterationId,omitempty"`
+	CreatedAt                    time.Time `json:"createdAt"`
+	UpdatedAt                    time.Time `json:"updatedAt"`
 	// ArchivedAt marks a deleted project. It is hidden from project lists and
 	// syncs but its requirements, runs and settings are kept so it can be
 	// restored; the id stays taken.
@@ -63,8 +52,6 @@ func PublicProject(p Project) Project {
 	p.GitHubCredentialConfigured = false
 	p.CodeBuddyAPIKey = ""
 	p.CodeBuddyAPIKeyConfigured = false
-	p.ProxyURL = MaskProxyURL(p.ProxyURL)
-	p.ProxyClear = false
 	p.SOPDetection = nil // RSI exposes only the public detection controls.
 	return p
 }

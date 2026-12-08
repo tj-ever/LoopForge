@@ -26,8 +26,6 @@ func WithProjectCredentialEnv(ctx context.Context, env map[string]string) contex
 func projectCommandEnvironment(ctx context.Context, command CommandSpec, profile map[string]string) (CommandSpec, error) {
 	env, _ := ctx.Value(projectCredentialEnvKey{}).(map[string]string)
 	if len(env) == 0 {
-		// No project credentials: only proxy variables can add secrets.
-		command.projectCredentialEnv = proxySecretEnv(profile, command.environment)
 		return command, nil
 	}
 	occupied := make(map[string]struct{}, len(profile)+len(command.environment))
@@ -46,41 +44,11 @@ func projectCommandEnvironment(ctx context.Context, command CommandSpec, profile
 			return CommandSpec{}, fmt.Errorf("项目凭据环境变量 %s 与沙箱配置或执行器冲突", name)
 		}
 	}
-	// Copy: env is the caller's context map and must not be mutated.
-	secrets := make(map[string]string, len(env))
-	maps.Copy(secrets, env)
-	for name, value := range proxySecretEnv(profile, command.environment) {
-		secrets[name] = value
-	}
-	command.projectCredentialEnv = secrets
+	command.projectCredentialEnv = env
 	if command.environment["OTEL_LOG_TOOL_DETAILS"] != "" {
 		command.environment = mergeEnvironmentMaps(command.environment, map[string]string{"OTEL_LOG_TOOL_DETAILS": "0"})
 	}
 	return command, nil
-}
-
-// proxySecretEnvNames are the proxy variables whose values may carry
-// credentials. NO_PROXY never carries credentials and stays plain.
-var proxySecretEnvNames = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"}
-
-// proxySecretEnv picks the proxy variables with credentials out of the
-// effective environment (command values win over the profile). They travel
-// through the secret channel — name only on the docker CLI, value in its own
-// environment — so a proxy password never appears on a host process list,
-// and command output redaction covers them too.
-func proxySecretEnv(profile, commandEnv map[string]string) map[string]string {
-	out := map[string]string{}
-	for _, name := range proxySecretEnvNames {
-		value, ok := commandEnv[name]
-		if !ok {
-			value, ok = profile[name]
-		}
-		if !ok || !domain.URLHasCredentials(value) {
-			continue
-		}
-		out[name] = value
-	}
-	return out
 }
 
 // projectCredentialRedactor filters command output before it is streamed or

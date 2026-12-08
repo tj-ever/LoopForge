@@ -160,7 +160,6 @@ test('generic HTTP credentials select the authorized endpoint and check a reposi
   const verify = dialog.querySelector('[data-http-cred-verify="plain-token"]');
   const repoCheck = dialog.querySelector('[data-http-repo-check]');
   const repoUrl = repoCheck.elements.repoUrl;
-  app.evaluate(`state.projectFilter='project-1'`);
   verify.click();
   assert.equal(repoCheck.hidden, false);
   assert.equal(app.document.activeElement, repoUrl, 'the native credential dialog owns the focused URL field');
@@ -175,6 +174,6 @@ test('generic HTTP credentials select the authorized endpoint and check a reposi
   await settle(6);
   assert.equal(dialog.open, true);
   assert.equal(repoCheck.hidden, true);
-  assert.deepEqual(app.router.calls.find(call => call.path === `${endpoint}/plain-token/verify`).body, {repoUrl:remote, projectId:'project-1'});
+  assert.deepEqual(app.router.calls.find(call => call.path === `${endpoint}/plain-token/verify`).body, {repoUrl:remote});
   assert.match(dialog.querySelector('.git-ssh-status').textContent, /仓库可读/);
 });

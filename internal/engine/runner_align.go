@@ -30,11 +30,6 @@ func (e *Engine) alignBaseline(repository domain.RepositoryContext, userID int64
 	ssh := repository.Provider == domain.RepositoryProviderSSH
 	if !ok {
 		ctx := withRunGitCredentials(context.Background(), runtime.RunCredentials{GitHTTPCredentials: e.repo.GitHTTPCredentialSecrets(context.Background(), userID)})
-		// The local path runs git on this host, so the project proxy has to
-		// be attached to the context directly instead of an invocation.
-		if proxyURL, noProxy := e.invocationProxyForRepository(repository.RepositoryID); proxyURL != "" {
-			ctx = gitwork.WithProxy(ctx, proxyURL, noProxy)
-		}
 		if ssh {
 			ctx = gitwork.WithSSHKeys(e.withSSHKnownHosts(ctx), e.repo.GitSSHKeysForRemotes(userID, []string{repository.CloneURL}))
 		}
@@ -66,10 +61,6 @@ func (e *Engine) alignBaseline(repository domain.RepositoryContext, userID int64
 			IntegrateBranch: integrate,
 			DefaultBranch:   strings.TrimSpace(repository.DefaultBranch),
 		}}},
-	}
-	if proxyURL, noProxy := e.invocationProxyForRepository(repository.RepositoryID); proxyURL != "" {
-		task.Invocation.ProxyURL = proxyURL
-		task.Invocation.ProxyNoProxy = noProxy
 	}
 	if ssh {
 		task.Invocation.GitSSHUserID = userID
